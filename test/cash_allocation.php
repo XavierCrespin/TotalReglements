@@ -141,15 +141,15 @@ payment($db, 7, 75, '2026-08-10');
 expectTotals($db, '2026-08-01', '2026-09-01', array(-1 => 75), 'ambiguous origin is unclassified');
 
 invoice($db, 8);
-line($db, 8, 0, 78);
-line($db, 8, 1, 100);
-payment($db, 8, 173, '2026-06-30 12:00:00');
-payment($db, 8, 5, '2026-07-01 12:00:00');
-expectTotals($db, '2026-06-20', '2026-07-01', array(0 => 75.81, 1 => 97.19), 'partial payment before quarter boundary');
-expectTotals($db, '2026-07-01', '2026-08-01', array(0 => 2.19, 1 => 2.81), 'balance in next quarter');
+line($db, 8, 0, 125);
+line($db, 8, 1, 250);
+payment($db, 8, 241, '2026-06-30 12:00:00');
+payment($db, 8, 134, '2026-07-01 12:00:00');
+expectTotals($db, '2026-06-20', '2026-07-01', array(0 => 80.33, 1 => 160.67), 'partial payment before quarter boundary');
+expectTotals($db, '2026-07-01', '2026-08-01', array(0 => 44.67, 1 => 89.33), 'balance in next quarter');
 invoice($db, 9);
-payment($db, 9, 70, '2026-09-10');
-expectTotals($db, '2026-09-01', '2026-10-01', array(-1 => 70), 'invoice without lines retains received amount');
+payment($db, 9, 37, '2026-09-10');
+expectTotals($db, '2026-09-01', '2026-10-01', array(-1 => 37), 'invoice without lines retains received amount');
 
 invoice($db, 10, 3);
 line($db, 10, 0, 90, '(DEPOSIT)');
