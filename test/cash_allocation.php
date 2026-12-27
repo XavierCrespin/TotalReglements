@@ -32,18 +32,23 @@ function invoice($db, $id, $type = 0, $entity = 1)
         'type' => $type, 'entity' => $entity, 'fk_soc' => 1));
 }
 
-function line($db, $invoice, $type, $amount, $description = '', $discount = null)
+function line($db, $invoice, $type, $amount, $description = '', $discount = null, $ht = null)
 {
     insertRow($db, 'facturedet', array('fk_facture' => $invoice, 'product_type' => $type,
-        'total_ttc' => $amount, 'description' => $description, 'fk_remise_except' => $discount));
+        'total_ttc' => $amount, 'total_ht' => $ht ?? $amount, 'description' => $description, 'fk_remise_except' => $discount));
 }
 
 function payment($db, $invoice, $amount, $date)
 {
-    insertRow($db, 'paiement', array('datep' => $date));
+    if (strlen($date) === 10) {
+        $date .= ' 00:00:00';
+    }
+    $entity = $db->pdo->query('SELECT entity FROM llx_facture WHERE rowid = '.(int) $invoice)->fetchColumn();
+    insertRow($db, 'paiement', array('datep' => $date, 'amount' => $amount, 'entity' => $entity));
     $id = $db->pdo->lastInsertId();
     insertRow($db, 'paiement_facture', array('fk_paiement' => $id,
         'fk_facture' => $invoice, 'amount' => $amount));
+    return (int) $id;
 }
 
 function origin($db, $deposit, $id, array $amounts, $type = 'propal', $entity = 1)
@@ -52,7 +57,7 @@ function origin($db, $deposit, $id, array $amounts, $type = 'propal', $entity = 
     $detail = $type === 'propal' ? 'propaldet' : 'commandedet';
     $foreign = $type === 'propal' ? 'fk_propal' : 'fk_commande';
     foreach ($amounts as $productType => $amount) {
-        insertRow($db, $detail, array($foreign => $id, 'product_type' => $productType, 'total_ttc' => $amount));
+        insertRow($db, $detail, array($foreign => $id, 'product_type' => $productType, 'total_ttc' => $amount, 'total_ht' => $amount));
     }
     insertRow($db, 'element_element', array('fk_source' => $id, 'sourcetype' => $type,
         'fk_target' => $deposit, 'targettype' => 'facture'));
@@ -61,13 +66,9 @@ function origin($db, $deposit, $id, array $amounts, $type = 'propal', $entity = 
 function expectTotals($db, $start, $end, array $expected, $label)
 {
     $profiles = totalreglementsLoadDeposits($db, '1');
-    $sql = totalreglementsCashTotalsSql($start, $end, '1', totalreglementsCashLinesSql($profiles));
-    $actual = array();
-    foreach ($db->query($sql) as $row) {
-        if (abs((float) $row['total']) > 0.00001) {
-            $actual[(int) $row['product_type']] = round((float) $row['total'], 2);
-        }
-    }
+    $form = totalreglementsFormValues(array(), 2026, $errors);
+    $report = totalreglementsReport($db, '1', $profiles, totalreglementsRatePeriods($start, $end, $form));
+    $actual = array_map(function ($cents) { return $cents / 100; }, array_filter($report['categories']));
     ksort($actual);
     ksort($expected);
     if ($actual != $expected) {
@@ -78,16 +79,16 @@ function expectTotals($db, $start, $end, array $expected, $label)
 
 $db = new CashTestDb();
 foreach (array(
-    'facture' => 'rowid INTEGER PRIMARY KEY, ref TEXT, type INTEGER, entity INTEGER, fk_soc INTEGER',
-    'facturedet' => 'fk_facture INTEGER, product_type INTEGER, total_ttc REAL, description TEXT, fk_product INTEGER, fk_remise_except INTEGER',
-    'paiement' => 'rowid INTEGER PRIMARY KEY, datep TEXT',
+    'facture' => 'rowid INTEGER PRIMARY KEY, ref TEXT, type INTEGER, entity INTEGER, fk_soc INTEGER, total_ttc REAL',
+    'facturedet' => 'fk_facture INTEGER, product_type INTEGER, total_ttc REAL, total_ht REAL, description TEXT, fk_product INTEGER, fk_remise_except INTEGER',
+    'paiement' => 'rowid INTEGER PRIMARY KEY, datep DATETIME, ref TEXT, amount REAL, entity INTEGER DEFAULT 1',
     'paiement_facture' => 'fk_paiement INTEGER, fk_facture INTEGER, amount REAL',
     'propal' => 'rowid INTEGER PRIMARY KEY, ref TEXT, entity INTEGER, fk_soc INTEGER',
-    'propaldet' => 'fk_propal INTEGER, product_type INTEGER, total_ttc REAL',
+    'propaldet' => 'fk_propal INTEGER, product_type INTEGER, total_ttc REAL, total_ht REAL',
     'commande' => 'rowid INTEGER PRIMARY KEY, ref TEXT, entity INTEGER, fk_soc INTEGER',
-    'commandedet' => 'fk_commande INTEGER, product_type INTEGER, total_ttc REAL',
+    'commandedet' => 'fk_commande INTEGER, product_type INTEGER, total_ttc REAL, total_ht REAL',
     'element_element' => 'fk_source INTEGER, sourcetype TEXT, fk_target INTEGER, targettype TEXT',
-    'societe_remise_except' => 'rowid INTEGER PRIMARY KEY, fk_facture_source INTEGER',
+    'societe_remise_except' => 'rowid INTEGER PRIMARY KEY, fk_facture_source INTEGER, fk_facture INTEGER, fk_facture_line INTEGER, entity INTEGER DEFAULT 1, fk_soc INTEGER DEFAULT 1, amount_ttc REAL, amount_ht REAL',
 ) as $table => $columns) {
     $db->pdo->exec('CREATE TABLE llx_'.$table.' ('.$columns.')');
 }
@@ -162,8 +163,11 @@ expectTotals($db, '2026-10-01', '2026-11-01', array(-1 => 90), 'entity scope app
 
 expectTotals($db, '2026-11-01', '2026-12-01', array(), 'empty period');
 $emptyDb = new CashTestDb();
-$emptyDb->pdo->exec('CREATE TABLE llx_facturedet (fk_facture INTEGER, product_type INTEGER, total_ttc REAL)');
-$emptyDb->query(totalreglementsCashLinesSql(array()));
+$emptyDb->pdo->exec('CREATE TABLE llx_facture (rowid INTEGER, ref TEXT, type INTEGER, entity INTEGER)');
+$emptyDb->pdo->exec('CREATE TABLE llx_facturedet (fk_facture INTEGER, product_type INTEGER, total_ttc REAL, total_ht REAL, description TEXT, fk_product INTEGER, fk_remise_except INTEGER)');
+if (totalreglementsLoadDeposits($emptyDb, '1')) {
+    throw new LogicException('Unexpected deposit');
+}
 echo 'OK no deposits fallback'.PHP_EOL;
 
 payment($db, 1, -50, '2026-12-10');
@@ -194,7 +198,7 @@ function periodReport($db, $input)
         throw new RuntimeException(implode(' ', $errors));
     }
     list($start, $end) = totalreglementsPeriod($values);
-    $lines = totalreglementsCashLinesSql(totalreglementsLoadDeposits($db, '1'));
+    $lines = totalreglementsLoadDeposits($db, '1');
     return totalreglementsReport($db, '1', $lines, totalreglementsRatePeriods($start, $end, $values));
 }
 
@@ -247,14 +251,115 @@ expectCashValue(array($unknown['cash'], $unknown['charges']), array(5500, null),
 $override = periodReport($db, array('periodicite'=>'annuel', 'annee'=>'2027', 'taux_service'=>'12.30'));
 expectCashValue($override['charges'][1], 682, 'manual rate outside table and exact cent calculation');
 try {
-    totalreglementsPaymentCents(new FailingCashTestDb(), 'SELECT 1');
+    totalreglementsReport(new FailingCashTestDb(), '1', array(), array(array('start'=>'2026-01-01', 'end'=>'2027-01-01')));
     throw new LogicException('Failed payment check was accepted');
 } catch (RuntimeException $e) {
     echo 'OK failed payment query stops the report'.PHP_EOL;
 }
-try {
-    totalreglementsPaymentCents($db, 'SELECT 0 AS total WHERE 1=0');
-    throw new LogicException('Missing control row was accepted');
-} catch (RuntimeException $e) {
-    echo 'OK missing payment row stops the report'.PHP_EOL;
+
+// All amounts and dates below are synthetic.
+function dayReport($db, $date, $options = array())
+{
+    return periodReport($db, $options + array('periodicite' => 'libre', 'debut' => $date, 'fin' => $date));
 }
+
+invoice($db, 14);
+line($db, 14, 0, 100);
+$split = payment($db, 14, 80, '2026-03-01');
+$db->pdo->exec('UPDATE llx_paiement SET amount = 100 WHERE rowid = '.$split);
+$r = dayReport($db, '2026-03-01');
+expectCashValue(array($r['cash'], $r['difference'], $r['charges']), array(10000, 2000, null), 'independent payment header');
+insertRow($db, 'paiement_facture', array('fk_paiement'=>$split, 'fk_facture'=>13, 'amount'=>20));
+$r = dayReport($db, '2026-03-01');
+expectCashValue(array($r['cash'], $r['categories'], $r['issues']), array(10000, array(8000, 2000), array()), 'split counted once');
+insertRow($db, 'paiement', array('amount'=>32, 'datep'=>'2026-03-02 00:00:00'));
+insertRow($db, 'paiement', array('amount'=>99, 'entity'=>2, 'datep'=>'2026-03-02 00:00:00'));
+$r = dayReport($db, '2026-03-02');
+expectCashValue(array($r['cash'], $r['difference'], count($r['issues'])), array(3200, 3200, 1), 'orphan receipt in current entity');
+$a = payment($db, 14, 40, '2026-03-03');
+$b = payment($db, 14, 60, '2026-03-03');
+$db->pdo->exec('UPDATE llx_paiement SET amount = 50 WHERE rowid IN ('.$a.','.$b.')');
+$r = dayReport($db, '2026-03-03');
+expectCashValue(array($r['difference'], count($r['issues']), $r['charges']), array(0, 2, null), 'opposite discrepancies stay visible');
+
+invoice($db, 15);
+line($db, 15, 0, 400);
+line($db, 15, 1, 600);
+insertRow($db, 'societe_remise_except', array('rowid'=>3, 'fk_facture_source'=>1, 'fk_facture'=>15, 'amount_ht'=>300, 'amount_ttc'=>300));
+payment($db, 15, 700, '2026-03-04');
+$r = dayReport($db, '2026-03-04');
+expectCashValue(array($r['categories'], $r['deposits'][15][1]), array(array(40000, 30000), 'INV-15'), 'service deposit applied to mixed balance');
+line($db, 15, 0, -300, '(DEPOSIT)', 3);
+expectCashValue(dayReport($db, '2026-03-04')['categories'], array(40000, 30000), 'same credit only deducted once');
+
+invoice($db, 16, 2);
+line($db, 16, 1, -200);
+invoice($db, 17);
+line($db, 17, 0, 400);
+line($db, 17, 1, 600);
+insertRow($db, 'societe_remise_except', array('rowid'=>4, 'fk_facture_source'=>16, 'fk_facture'=>17, 'amount_ht'=>200, 'amount_ttc'=>200));
+payment($db, 17, 800, '2026-03-05');
+expectCashValue(dayReport($db, '2026-03-05')['categories'], array(40000, 40000), 'credit note applied to services');
+$db->pdo->exec('UPDATE llx_societe_remise_except SET fk_facture = NULL, fk_facture_line = 123 WHERE rowid = 4');
+line($db, 17, 0, -200, '(CREDIT_NOTE)', 4);
+expectCashValue(dayReport($db, '2026-03-05')['categories'], array(40000, 40000), 'credit note deducted as invoice line');
+payment($db, 16, -100, '2026-03-06');
+expectCashValue(dayReport($db, '2026-03-06')['categories'], array(0, -10000), 'actual refund remains negative');
+
+invoice($db, 18);
+line($db, 18, 1, 500);
+line($db, 18, 0, -50, 'Discount');
+payment($db, 18, 450, '2026-03-07');
+expectCashValue(dayReport($db, '2026-03-07')['categories'], array(0, 45000), 'technical discount on services');
+invoice($db, 19);
+line($db, 19, null, 50);
+payment($db, 19, 50, '2026-03-08');
+invoice($db, 20);
+line($db, 20, 9, 50);
+payment($db, 20, -50, '2026-03-08');
+$r = dayReport($db, '2026-03-08');
+expectCashValue(array($r['categories'][-1], count($r['issues']), $r['charges']), array(0, 2, null), 'unknown types cannot cancel warnings');
+
+invoice($db, 21);
+line($db, 21, 0, 120, '', null, 100);
+line($db, 21, 1, 110, '', null, 100);
+payment($db, 21, 115, '2026-03-09');
+$r = dayReport($db, '2026-03-09');
+expectCashValue(array($r['cash'], $r['categories'], $r['difference']), array(11500, array(5000, 5000), 0), 'partial receipt with mixed VAT');
+invoice($db, 22);
+line($db, 22, 1, 0.1);
+line($db, 22, 1, 0.2);
+line($db, 22, 1, -0.3);
+payment($db, 22, 10, '2026-03-11');
+expectCashValue(dayReport($db, '2026-03-11')['categories'][-1], 1000, 'near zero denominator');
+expectCashValue(dayReport($db, '2024-03-01')['categories'], array(4999, 5000), 'second payment corrects first half cent');
+expectCashValue(dayReport($db, '2026-03-07', array('cci'=>'exonere', 'taxe_cci_prestation'=>'5'))['cci'], 0, 'exemption prevents stale CCI override');
+expectCashValue(dayReport($db, '2026-03-07', array('regime_fiscal'=>'ARTISAN'))['charges'][1], 9675, 'artisan training rate');
+expectCashValue(dayReport($db, '2026-03-07', array('regime_fiscal'=>'CIPAV'))['charges'][1], 10530, 'Cipav rate with training');
+expectCashValue(dayReport($db, '2024-06-30', array('regime_fiscal'=>'CIPAV'))['charges'][1], 21400, 'Cipav before July 2024');
+expectCashValue(dayReport($db, '2024-07-01', array('regime_fiscal'=>'CIPAV'))['charges'][1], 23400, 'Cipav from July 2024');
+expectCashValue(dayReport($db, '2026-03-09', array('taux_service'=>'2.455', 'formation_prof'=>'0'))['charges'][1], 123, 'charges rounded to nearest cent');
+
+invoice($db, 23, 3);
+line($db, 23, 0, 115, '(DEPOSIT)', null, 100);
+origin($db, 23, 6, array(0=>100, 1=>100));
+$db->pdo->exec('UPDATE llx_propaldet SET total_ttc = 120 WHERE fk_propal = 6 AND product_type = 0');
+$db->pdo->exec('UPDATE llx_propaldet SET total_ttc = 110 WHERE fk_propal = 6 AND product_type = 1');
+payment($db, 23, 115, '2026-03-12');
+expectCashValue(dayReport($db, '2026-03-12')['categories'], array(5000, 5000), 'deposit uses untaxed origin weights');
+invoice($db, 24);
+line($db, 24, 0, 120, '', null, 100);
+line($db, 24, 1, 110, '', null, 100);
+insertRow($db, 'societe_remise_except', array('rowid'=>5, 'fk_facture_source'=>23, 'fk_facture'=>24, 'amount_ht'=>100, 'amount_ttc'=>115));
+payment($db, 24, 115, '2026-03-13');
+expectCashValue(dayReport($db, '2026-03-13')['categories'], array(5000, 5000), 'mixed VAT balance matches deposit');
+$db->pdo->exec('UPDATE llx_facture SET total_ttc = 230 WHERE rowid = 24');
+expectCashValue(dayReport($db, '2026-03-13')['issues'], array(), 'applied credits leave invoice face value unchanged');
+$db->pdo->exec('UPDATE llx_facture SET total_ttc = 231 WHERE rowid = 24');
+expectCashValue(dayReport($db, '2026-03-13')['charges'], null, 'header mismatch blocks estimate');
+invoice($db, 25);
+line($db, 25, 0, 60);
+line($db, 25, 1, 40);
+line($db, 25, 0, -10, 'Discount', 6);
+payment($db, 25, 90, '2026-03-14');
+expectCashValue(dayReport($db, '2026-03-14')['charges'], null, 'unresolved mixed discount blocks estimate');

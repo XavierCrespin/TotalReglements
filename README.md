@@ -2,41 +2,39 @@
 
 ## Fonctionnalités
 
-Ce module est conçu pour les autoentrepreneurs et en particulier ceux sous le régime BIC qui ont une obligation de déclarer à l'URSSAF séparément le chiffre d'affaire des prestations de service commerciales ou artisanales et la vente de marchandise.
+TotalReglements aide les micro-entrepreneurs à rapprocher leurs règlements clients Dolibarr et à estimer les cotisations sur le chiffre d’affaires encaissé. Il distingue le négoce et les services selon les types des lignes de facture. Contrôlez les types saisis, notamment sur les lignes libres. Le module ne déduit pas la nature fiscale d’une prestation de son libellé.
 
-Pour les autoentrepreneurs sous le régime BIC, ce module permet d'analyser et de répartir les règlements selon la nature de l'activité exercée pour chaque ligne de chaque facture saisie et réglée. Il collecte automatiquement dans l'ensemble des règlements la part correspondant aux prestations de services (commerciales ou artisanales) et celle correspondant à la vente de marchandise (négoce). Cette distinction est essentielle pour calculer avec précision le montant des charges URSSAF et correctement renseigner votre déclaration de chiffre d'affaire, car les taux de cotisation diffèrent selon la nature de l'activité.
-
-Pour les autoentrepreneurs sous le régime BNC il calcule également le montant des charges URSSAF, et le CA à déclarer.
-
-Le module peut calculer ces montants sur une base trimestrielle ou mensuelle.
-
-Pour que le calcul soit juste et conforme à vos obligations, vous devez saisir tous les reglements de vos factures en temps et en heure dans votre interface Dolibarr.
+Le bilan global est réservé aux administrateurs internes et aux utilisateurs internes disposant des droits de lecture des factures et de consultation de tous les clients.
 
 ### Périodes et chiffre d’affaires
 
-Sélectionnez un mois, un trimestre, une année civile ou deux dates incluses. Le bilan présente le total des règlements affectés aux factures, les montants du négoce et des services et leur part du total. Les sommes non ventilées sont indiquées séparément. Si le total est nul, aucune proportion n’est calculée.
+Sélectionnez un mois, un trimestre, une année civile ou deux dates incluses. Le module compte chaque règlement TTC une seule fois à sa date de paiement. Il compare le montant enregistré dans Dolibarr à la somme des affectations aux factures du périmètre autorisé. Les écarts restent visibles individuellement, même si leur somme est nulle. Un règlement sans facture, un écart ou une activité indéterminée suspend l’estimation des charges.
+
+Le CA global et les parts par activité sont exprimés hors taxes. Les paiements partiels suivent la proportion des lignes HT dans le solde TTC de la facture après déductions. L’arrondi des montants cumulés par facture permet de retrouver le bilan annuel en additionnant les périodes d’une année à données constantes. Les estimations de charges sont arrondies au centime et peuvent différer des montants appelés par l’Urssaf.
 
 ### Taux de cotisation et frais
 
 Le formulaire affiche les taux par défaut et accepte un taux personnalisé par rubrique, avec trois décimales au maximum. Un champ vide suit le barème. La valeur 0 désactive la rubrique. La saisie s’applique à toute la période affichée et reste dans le formulaire jusqu’à sa réinitialisation ou à l’ouverture d’une nouvelle page. Elle ne modifie pas la configuration de Dolibarr.
 
-Le calcul automatique couvre 2023 à 2026 pour les profils standards en métropole, hors Acre. Le profil BIC suppose une activité commerciale et le profil BNC une activité libérale hors Cipav. Si le taux change pendant la période, le module distingue les règlements selon leur date. Hors barème, le CA reste consultable et les taux de base manquants doivent être saisis pour estimer les charges. Vérifiez la formation, les frais de chambre et les éventuelles exonérations selon votre situation.
+Le calcul automatique couvre 2023 à 2026 pour les profils standards en métropole, hors Acre. Les profils disponibles sont BIC commercial, BIC artisanal, BNC hors Cipav et BNC Cipav. Un seul profil s’applique aux services de la période. Si le taux change pendant la période, le module distingue les règlements selon leur date. Hors barème, le CA reste consultable et les taux de base manquants doivent être saisis pour estimer les charges. En BIC commercial, vérifiez l’option d’exonération de CCI pour la période choisie. Le module ne détermine pas automatiquement votre éligibilité. Le profil artisanal ne comprend pas les taxes de chambre de métiers ni celles de double immatriculation.
 
-Sources officielles sur Service Public Entreprendre · [Cotisations sociales](https://entreprendre.service-public.gouv.fr/vosdroits/F37353), [formation professionnelle](https://entreprendre.service-public.gouv.fr/vosdroits/F23459), [taxes consulaires](https://entreprendre.service-public.gouv.fr/vosdroits/F37483). Historique des taux BNC · [décret de 2024](https://www.legifrance.gouv.fr/eli/decret/2024/5/30/2024-484/jo/texte) et [mise à jour de 2026](https://entreprendre.service-public.gouv.fr/actualites/A18823).
+Sources officielles sur Service Public Entreprendre · [Cotisations sociales](https://entreprendre.service-public.gouv.fr/vosdroits/F37353), [formation professionnelle](https://entreprendre.service-public.gouv.fr/vosdroits/F23459), [taxes consulaires](https://entreprendre.service-public.gouv.fr/vosdroits/F37483). Historique des taux BNC et Cipav · [Urssaf](https://www.urssaf.fr/accueil/actualites/taux-cotisations-autoentrepeneur.html), [décret de 2024](https://www.legifrance.gouv.fr/eli/decret/2024/5/30/2024-484/jo/texte) et [mise à jour de 2026](https://entreprendre.service-public.gouv.fr/actualites/A18823).
 
-### Acomptes
+### Acomptes, avoirs et remises
 
 Les lignes globales d’acompte générées par Dolibarr (`(DEPOSIT)`) peuvent porter le type technique « produit », même pour une prestation de service. Le module utilise alors la répartition des lignes du devis ou de la commande liés à l’acompte. Les lignes de montant nul sont ignorées dans cette répartition. Un acompte détaillé conserve les types de ses propres lignes.
 
-Lorsqu’un acompte est déduit sur une facture finale via un crédit Dolibarr, sa ligne négative reprend cette même répartition. Seuls les règlements effectivement enregistrés sont additionnés : la déduction ne constitue pas un nouvel encaissement. Un tableau présente les acomptes concernés et l’origine de leur répartition.
+Le module déduit l’acompte ou l’avoir de la facture finale selon les activités du document source. Il tient compte des lignes négatives et des crédits imputés directement sur le solde. Une même déduction ne compte qu’une fois et ne crée aucun encaissement. Un remboursement enregistré comme règlement négatif diminue le montant encaissé.
+
+Une remise technique sur une seule activité suit cette activité. Une déduction sans affectation identifiable sur une facture mixte demande une vérification. La répartition s’appuie sur les documents disponibles lors du calcul. Une modification ultérieure du devis ou des crédits peut donc modifier le résultat d’une période passée.
 
 Une ligne globale sans document d’origine identifiable, ou liée à plusieurs documents d’origine, reste « Non ventilé ». Le module ne modifie aucune facture, aucun règlement ni aucun devis.
 
-Pour installer cette correction, mettre à jour `totalreglementsindex.php` et ajouter `lib/totalreglements.cash.lib.php` dans le module. Aucune migration de base ni réactivation du module n’est nécessaire.
+Pour installer cette correction, mettre à jour `totalreglementsindex.php` et `lib/totalreglements.cash.lib.php` dans le module. Aucune migration de base ni réactivation du module n’est nécessaire.
 
 ### Vérification des calculs
 
-Les tests de répartition utilisent une base SQLite en mémoire et nécessitent PHP avec `pdo_sqlite` :
+Les tests utilisent des données fictives dans une base SQLite en mémoire. Exécutez la commande suivante avec PHP et `pdo_sqlite`.
 
 ```shell
 php test/cash_allocation.php

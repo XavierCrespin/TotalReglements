@@ -6,7 +6,7 @@ function totalreglementsLineWeights(array $lines)
 {
     $amounts = array();
     foreach ($lines as $line) {
-        $amount = (float) $line['total_ttc'];
+        $amount = (float) $line['total_ht'];
         if (abs($amount) < 0.00000001) {
             continue; // Ignore titles, subtotals and zero-value lines.
         }
@@ -17,7 +17,7 @@ function totalreglementsLineWeights(array $lines)
         $amounts[$type] = ($amounts[$type] ?? 0) + $amount;
     }
     $total = array_sum($amounts);
-    if (abs($total) < 0.00000001) {
+    if (abs($total) < 0.005) {
         return array(-1 => 1.0);
     }
     $weights = array();
@@ -59,7 +59,7 @@ function totalreglementsDepositWeights(array $lines, array $origins)
 function totalreglementsLoadDeposits($db, $entities)
 {
     $deposits = array();
-    $sql = 'SELECT f.rowid, f.ref, fd.product_type, fd.total_ttc, fd.description,
+    $sql = 'SELECT f.rowid, f.ref, fd.product_type, fd.total_ttc, fd.total_ht, fd.description,
                 fd.fk_product, fd.fk_remise_except
             FROM '.MAIN_DB_PREFIX.'facture f
             LEFT JOIN '.MAIN_DB_PREFIX.'facturedet fd ON fd.fk_facture = f.rowid
@@ -85,7 +85,7 @@ function totalreglementsLoadDeposits($db, $entities)
     foreach (array('propal' => array('propaldet', 'fk_propal'),
         'commande' => array('commandedet', 'fk_commande')) as $type => $detail) {
         $sql = 'SELECT f.rowid AS deposit_id, src.rowid AS source_id, src.ref,
-                    fd.product_type, fd.total_ttc
+                    fd.product_type, fd.total_ttc, fd.total_ht
                 FROM '.MAIN_DB_PREFIX.'facture f
                 JOIN (SELECT DISTINCT fk_source, fk_target
                     FROM '.MAIN_DB_PREFIX.'element_element
@@ -121,62 +121,177 @@ function totalreglementsLoadDeposits($db, $entities)
     return $deposits;
 }
 
-/**
- * Virtual invoice lines with corrected deposit categories. Signed amounts and
- * invoice totals are conserved, including negative deductions of paid deposits.
- * Only paiement_facture is subsequently counted as a new cash receipt.
- */
-function totalreglementsCashLinesSql(array $deposits)
+/** Read all rows or stop the report. An unavailable check must never look successful. */
+function totalreglementsRows($db, $sql)
 {
-    if (!$deposits) {
-        return 'SELECT fk_facture, product_type, total_ttc FROM '.MAIN_DB_PREFIX.'facturedet';
+    $result = $db->query($sql);
+    if (!$result) {
+        throw new RuntimeException($db->lasterror());
     }
-    $rows = array();
-    foreach ($deposits as $id => $deposit) {
-        foreach ($deposit['weights'] as $type => $weight) {
-            $rows[] = 'SELECT '.((int) $id).' AS fk_facture, '.((int) $type).' AS product_type,
-                CAST('.sprintf('%.16F', $weight).' AS DECIMAL(24,16)) AS weight';
-        }
+    while ($row = $db->fetch_object($result)) {
+        yield $row;
     }
-    $profiles = implode(' UNION ALL ', $rows);
-    return 'SELECT fd.fk_facture,
-                CASE WHEN own.fk_facture IS NOT NULL THEN own.product_type
-                    WHEN prior.fk_facture IS NOT NULL THEN prior.product_type
-                    ELSE fd.product_type END AS product_type,
-                fd.total_ttc * COALESCE(own.weight, prior.weight, 1) AS total_ttc
-            FROM '.MAIN_DB_PREFIX.'facturedet fd
-            LEFT JOIN ('.$profiles.') own ON own.fk_facture = fd.fk_facture
-            LEFT JOIN '.MAIN_DB_PREFIX.'societe_remise_except re ON re.rowid = fd.fk_remise_except
-            LEFT JOIN ('.$profiles.') prior ON prior.fk_facture = re.fk_facture_source
-                AND own.fk_facture IS NULL';
 }
 
-/** Build the period's cash totals. Dates must already be escaped by DoliDB. */
-function totalreglementsCashTotalsSql($start, $endExclusive, $entities, $cashLinesSql)
+/** Collect the payment once, keeping individual allocations for reconciliation. */
+function totalreglementsReceipts($db, $entities, $start, $end)
 {
-    $payments = 'FROM '.MAIN_DB_PREFIX.'paiement p
-        JOIN '.MAIN_DB_PREFIX.'paiement_facture pf ON p.rowid = pf.fk_paiement
-        JOIN '.MAIN_DB_PREFIX.'facture f ON pf.fk_facture = f.rowid';
-    $lineTotals = 'SELECT fk_facture, SUM(total_ttc) AS total_ttc
-        FROM '.MAIN_DB_PREFIX.'facturedet GROUP BY fk_facture';
-    $period = "p.datep >= '".$start."' AND p.datep < '".$endExclusive."'
-        AND f.entity IN (".$entities.")";
+    $sql = "SELECT p.rowid, p.ref, p.datep, p.amount, f.rowid AS invoice_id,
+                f.ref AS invoice_ref, pf.amount AS allocated
+        FROM ".MAIN_DB_PREFIX."paiement p
+        LEFT JOIN ".MAIN_DB_PREFIX."paiement_facture pf ON pf.fk_paiement = p.rowid
+        LEFT JOIN ".MAIN_DB_PREFIX."facture f ON f.rowid = pf.fk_facture AND f.entity IN (".$entities.")
+        WHERE p.entity IN (".$entities.") AND p.datep >= '".$start."' AND p.datep < '".$end."'
+        ORDER BY p.datep, p.rowid, f.rowid";
+    $payments = array();
+    foreach (totalreglementsRows($db, $sql) as $row) {
+        $id = (int) $row->rowid;
+        if (!isset($payments[$id])) {
+            $payments[$id] = array('ref' => $row->ref ?: '#'.$id, 'date' => $row->datep,
+                'amount' => (int) round($row->amount * 100), 'invoices' => array(), 'refs' => array(), 'missing' => false);
+        }
+        if ($row->invoice_id === null || $row->allocated === null || $row->amount === null) {
+            $payments[$id]['missing'] = true;
+            continue;
+        }
+        $invoice = (int) $row->invoice_id;
+        $payments[$id]['refs'][$invoice] = $row->invoice_ref;
+        $payments[$id]['invoices'][$invoice] = ($payments[$id]['invoices'][$invoice] ?? 0) + $row->allocated;
+    }
+    return $payments;
+}
 
-    return 'SELECT typed_totals.product_type, SUM(typed_totals.total) AS total FROM (
-        SELECT COALESCE(fd.product_type, 1) AS product_type,
-            SUM(pf.amount * fd.total_ttc / fl.total_ttc) AS total
-        '.$payments.'
-        JOIN ('.$lineTotals.') fl ON fl.fk_facture = f.rowid
-        JOIN ('.$cashLinesSql.') fd ON f.rowid = fd.fk_facture
-        WHERE '.$period.' AND fl.total_ttc <> 0
-        GROUP BY COALESCE(fd.product_type, 1)
-        UNION ALL
-        SELECT -1 AS product_type, SUM(pf.amount) AS total
-        '.$payments.'
-        LEFT JOIN ('.$lineTotals.') fl ON fl.fk_facture = f.rowid
-        WHERE '.$period.' AND (fl.total_ttc IS NULL OR fl.total_ttc = 0)
-        ) typed_totals WHERE typed_totals.total IS NOT NULL
-        GROUP BY typed_totals.product_type';
+/** One net invoice profile for both Dolibarr credit mechanisms. Never add a credit to cash. */
+function totalreglementsInvoiceProfiles($db, $entities, $ids, $start, $deposits)
+{
+    $profiles = array();
+    foreach (array_chunk($ids, 400) as $chunk) {
+        $list = implode(',', array_map('intval', $chunk));
+        $sql = "SELECT f.rowid AS id, f.ref, f.total_ttc AS invoice_total, fd.product_type,
+                fd.total_ttc, fd.total_ht, fd.fk_remise_except AS discount_id,
+                r.fk_facture_source AS source_id, 0 AS applied
+            FROM ".MAIN_DB_PREFIX."facture f
+            LEFT JOIN ".MAIN_DB_PREFIX."facturedet fd ON fd.fk_facture = f.rowid
+            LEFT JOIN ".MAIN_DB_PREFIX."societe_remise_except r ON r.rowid = fd.fk_remise_except
+                AND r.entity IN (".$entities.") AND r.fk_soc = f.fk_soc
+            WHERE f.rowid IN (".$list.") AND f.entity IN (".$entities.")
+            UNION ALL
+            SELECT f.rowid, f.ref, f.total_ttc, NULL, -r.amount_ttc, -r.amount_ht,
+                r.rowid, r.fk_facture_source, 1
+            FROM ".MAIN_DB_PREFIX."facture f
+            JOIN ".MAIN_DB_PREFIX."societe_remise_except r ON r.fk_facture = f.rowid
+                AND r.fk_soc = f.fk_soc AND r.entity IN (".$entities.")
+            WHERE f.rowid IN (".$list.") AND f.entity IN (".$entities.")
+                AND r.fk_facture_line IS NULL
+                AND NOT EXISTS (SELECT 1 FROM ".MAIN_DB_PREFIX."facturedet d
+                    WHERE d.fk_facture = f.rowid AND d.fk_remise_except = r.rowid)";
+        $lines = $sources = $previous = array();
+        foreach (totalreglementsRows($db, $sql) as $row) {
+            $lines[$row->id][] = $row;
+            if ($row->source_id && !isset($deposits[$row->source_id])) {
+                $sources[(int) $row->source_id] = array();
+            }
+        }
+        // Credit notes carry their own categories, even when a discount line is typed as a product.
+        foreach (array_chunk(array_keys($sources), 400) as $sourceIds) {
+            $sql = "SELECT f.rowid, d.product_type, d.total_ht
+                FROM ".MAIN_DB_PREFIX."facture f JOIN ".MAIN_DB_PREFIX."facturedet d ON d.fk_facture = f.rowid
+                WHERE f.rowid IN (".implode(',', $sourceIds).") AND f.entity IN (".$entities.") AND f.type = 2";
+            foreach (totalreglementsRows($db, $sql) as $row) {
+                $sources[$row->rowid][] = (array) $row;
+            }
+        }
+        $sql = "SELECT pf.fk_facture, SUM(pf.amount) AS paid
+            FROM ".MAIN_DB_PREFIX."paiement_facture pf JOIN ".MAIN_DB_PREFIX."paiement p ON p.rowid = pf.fk_paiement
+            WHERE pf.fk_facture IN (".$list.") AND p.entity IN (".$entities.") AND p.datep < '".$start."'
+            GROUP BY pf.fk_facture";
+        foreach (totalreglementsRows($db, $sql) as $row) {
+            $previous[$row->fk_facture] = (float) $row->paid;
+        }
+        foreach ($lines as $id => $rows) {
+            $profiles[$id] = totalreglementsInvoiceProfile($id, $rows, $sources, $deposits);
+            $profiles[$id]['paid'] = $previous[$id] ?? 0;
+        }
+    }
+    return $profiles;
+}
+
+function totalreglementsInvoiceProfile($id, $rows, $sources, $deposits)
+{
+    $net = $gross = 0.0;
+    $amounts = $types = $used = $warnings = array();
+    if (isset($deposits[$id])) {
+        $used[$id] = true;
+    }
+    foreach ($rows as $line) {
+        if ($line->total_ttc > 0 && !$line->discount_id) {
+            $types[$line->product_type === null ? -1 : (int) $line->product_type] = true;
+        }
+    }
+    foreach ($rows as $line) {
+        $ttc = (float) $line->total_ttc;
+        $net += $ttc;
+        if (!$line->applied) {
+            $gross += $ttc;
+        }
+        if (!$ttc && !(float) $line->total_ht) {
+            continue;
+        }
+        $source = (int) $line->source_id;
+        $type = $line->product_type === null ? -1 : (int) $line->product_type;
+        if (isset($deposits[$id]) && $deposits[$id]['global']) {
+            $weights = $deposits[$id]['weights'];
+        } elseif (isset($deposits[$source])) {
+            $weights = $deposits[$source]['weights'];
+            $used[$source] = true;
+        } elseif ($source) {
+            $weights = totalreglementsLineWeights($sources[$source] ?? array());
+        } else {
+            // A technical reduction on a single activity belongs to that activity.
+            if ($ttc < 0 && count($types) === 1 && ($line->discount_id || $type === 0 || $type === 1)) {
+                $type = key($types);
+            } elseif ($line->discount_id) {
+                $type = -1;
+            }
+            $weights = array(($type === 0 || $type === 1) ? $type : -1 => 1.0);
+        }
+        if (isset($weights[-1]) || $line->total_ht === null || ($ttc && !(float) $line->total_ht)) {
+            $warnings['Activité ou montant HT non identifié'] = true;
+        }
+        foreach ($weights as $key => $weight) {
+            $amounts[$key] = ($amounts[$key] ?? 0) + $weight * (float) $line->total_ht;
+        }
+    }
+    if (abs($net) < 0.005) {
+        $warnings['Solde nul ou sans lignes'] = true;
+    }
+    foreach ($amounts as $amount) {
+        if ($amount * ($net <=> 0) < -0.005) {
+            $warnings['Réduction supérieure au montant de son activité'] = true;
+        }
+    }
+    if ($warnings) {
+        $amounts = array(-1 => $net);
+    }
+    $expected = $rows[0]->invoice_total;
+    if ($expected !== null && abs($expected - $gross) > 0.005) {
+        $warnings['Facture TTC '.number_format($expected, 2, ',', ' ').' €, lignes TTC '.number_format($gross, 2, ',', ' ').' €'] = true;
+    }
+    return array('ref' => $rows[0]->ref, 'net' => $net, 'amounts' => $amounts,
+        'warnings' => array_keys($warnings), 'deposits' => array_keys($used));
+}
+
+/** Round cumulative allocations. Differences between successive balances are additive across periods. */
+function totalreglementsPaidCents($profile, $paid)
+{
+    if (abs($profile['net']) < 0.005) {
+        return array(-1 => (int) round($paid * 100));
+    }
+    $parts = array();
+    foreach ($profile['amounts'] as $type => $ht) {
+        $parts[$type] = $paid * $ht / $profile['net'];
+    }
+    return totalreglementsAllocateCents($parts);
 }
 
 /** Normaliser les paramètres avant tout affichage ou calcul. */
@@ -185,7 +300,8 @@ function totalreglementsFormValues(array $post, $currentYear, &$errors)
     $errors = array();
     $values = array();
     $options = array('periodicite' => array('trimestriel', 'mensuel', 'annuel', 'libre'),
-        'regime_fiscal' => array('BIC', 'BNC'));
+        'regime_fiscal' => array('BIC', 'BNC', 'CIPAV', 'ARTISAN'),
+        'cci' => array('standard', 'exonere'));
     foreach ($options as $name => $choices) {
         $value = $post[$name] ?? $choices[0];
         if (!in_array($value, $choices, true)) {
@@ -240,9 +356,12 @@ function totalreglementsPeriod(array $form)
     return array($start->format('Y-m-d'), $start->modify('+'.$months[$mode].' months')->format('Y-m-d'));
 }
 
-/** Taux standards de métropole hors Acre et Cipav. CSS art. D613-4, décrets 2024-484 et 2025-943. */
-function totalreglementsRateSchedule()
+/** Taux standards de métropole hors Acre. CSS art. D613-4, décrets 2024-484 et 2025-943. */
+function totalreglementsRateSchedule($cipav = false)
 {
+    if ($cipav) {
+        return array('2023-01-01' => 21.20, '2024-07-01' => 23.20, '2027-01-01' => null);
+    }
     // La fin du barème connu est explicite pour ne pas extrapoler aux années suivantes.
     return array('2023-01-01' => 21.10, '2024-07-01' => 23.10, '2025-01-01' => 24.60,
         '2026-01-01' => 25.60, '2027-01-01' => null);
@@ -254,21 +373,22 @@ function totalreglementsRatePeriods($start, $end, array $form)
     if ($start >= $end) {
         return array();
     }
-    $bnc = $form['regime_fiscal'] === 'BNC';
+    $bnc = in_array($form['regime_fiscal'], array('BNC', 'CIPAV'), true);
+    $cci = $form['regime_fiscal'] === 'BIC' && $form['cci'] === 'standard';
     $periods = array();
     $bncRate = null;
-    $schedule = totalreglementsRateSchedule();
+    $schedule = totalreglementsRateSchedule($form['regime_fiscal'] === 'CIPAV');
     $schedule[$end] = null;
     ksort($schedule);
     foreach ($schedule as $boundary => $nextRate) {
         if ($start < $boundary) {
             $rates = array('taux_vente' => $bncRate === null ? null : 12.30,
                 'taux_service' => ($bnc || $bncRate === null) ? $bncRate : 21.20,
-                'formation_prof' => $bnc ? 0.20 : 0.10,
-                'taxe_cci_vente' => $bnc ? 0.0 : 0.015,
-                'taxe_cci_prestation' => $bnc ? 0.0 : 0.044);
+                'formation_prof' => $bnc ? 0.20 : ($form['regime_fiscal'] === 'ARTISAN' ? 0.30 : 0.10),
+                'taxe_cci_vente' => $cci ? 0.015 : 0.0,
+                'taxe_cci_prestation' => $cci ? 0.044 : 0.0);
             foreach ($rates as $key => $default) {
-                if ($form[$key] !== '' && !($bnc && strpos($key, 'taxe_cci_') === 0)) {
+                if ($form[$key] !== '' && ($cci || strpos($key, 'taxe_cci_') !== 0)) {
                     $rates[$key] = (float) $form[$key];
                 }
             }
@@ -293,7 +413,7 @@ function totalreglementsRatePeriods($start, $end, array $form)
  * Répartir les centimes manquants par reste décroissant, puis par type stable.
  * Les remboursements suivent la même règle en sens inverse.
  */
-function totalreglementsAllocateCents(array $totals, $target = null)
+function totalreglementsAllocateCents(array $totals)
 {
     ksort($totals, SORT_NUMERIC);
     $cents = $remainders = array();
@@ -302,7 +422,7 @@ function totalreglementsAllocateCents(array $totals, $target = null)
         $cents[$type] = (int) round($exact);
         $remainders[$type] = round($exact - $cents[$type], 6);
     }
-    $difference = ($target ?? (int) round(array_sum($totals) * 100)) - array_sum($cents);
+    $difference = (int) round(array_sum($totals) * 100) - array_sum($cents);
     if (!$difference) {
         return $cents;
     }
@@ -319,71 +439,73 @@ function totalreglementsAllocateCents(array $totals, $target = null)
     return $cents;
 }
 
-/** Un agrégat vide vaut zéro. Une requête ou une lecture en échec ne vaut jamais zéro. */
-function totalreglementsPaymentCents($db, $sql)
+/** Reconcile actual receipts, then allocate only amounts linked to invoices. */
+function totalreglementsReport($db, $entities, $deposits, array $periods)
 {
-    $result = $db->query($sql);
-    $row = $result ? $db->fetch_object($result) : false;
-    if (!$row || !isset($row->total) || !is_numeric($row->total)) {
-        throw new RuntimeException('Impossible de vérifier le total des règlements Dolibarr. Calcul interrompu.');
-    }
-    return (int) round((float) $row->total * 100);
-}
-
-/** Un règlement reste dans sa période de taux. Les arrondis du CA portent sur le bilan complet. */
-function totalreglementsReport($db, $entities, $lines, array $periods)
-{
-    $totals = array(0 => 0.0, 1 => 0.0);
-    $parts = array();
-    $charges = array(0 => 0, 1 => 0);
-    $cci = 0;
-    $available = true;
-    foreach ($periods as $i => $period) {
-        $start = $db->escape($period['start']);
-        $end = $db->escape($period['end']);
-        $sql = totalreglementsCashTotalsSql($start, $end, $entities, $lines);
-        $result = $db->query($sql);
-        if (!$result) {
-            throw new RuntimeException('Ventilation indisponible.');
-        }
-        while ($row = $db->fetch_object($result)) {
-            $type = (int) $row->product_type;
-            if ($type !== -1 && $type !== 0) {
-                $type = 1; // Regrouper les lignes déjà traitées comme services par le module.
-            }
-            $totals[$type] = ($totals[$type] ?? 0) + (float) $row->total;
-            $parts[$type][$i] = ($parts[$type][$i] ?? 0) + (float) $row->total;
-        }
-    }
     $start = $db->escape($periods[0]['start']);
     $end = $db->escape($periods[count($periods) - 1]['end']);
-    $sql = "SELECT COALESCE(SUM(pf.amount), 0) AS total
-            FROM ".MAIN_DB_PREFIX."paiement p
-            JOIN ".MAIN_DB_PREFIX."paiement_facture pf ON p.rowid = pf.fk_paiement
-            JOIN ".MAIN_DB_PREFIX."facture f ON pf.fk_facture = f.rowid
-            WHERE p.datep >= '".$start."' AND p.datep < '".$end."'
-            AND f.entity IN (".$entities.")";
-    $paymentCents = totalreglementsPaymentCents($db, $sql);
-    $cents = totalreglementsAllocateCents($totals);
+    $payments = totalreglementsReceipts($db, $entities, $start, $end);
+    $ids = array();
+    foreach ($payments as $payment) {
+        $ids += $payment['invoices'];
+    }
+    $profiles = totalreglementsInvoiceProfiles($db, $entities, array_keys($ids), $start, $deposits);
+    $cents = $charges = array(0 => 0, 1 => 0);
+    $parts = $issues = $used = array();
+    $cash = $allocated = $cci = $i = 0;
+    $available = true;
+    foreach ($payments as $payment) {
+        while (isset($periods[$i + 1]) && $payment['date'] >= $periods[$i]['end']) {
+            $i++;
+        }
+        $cash += $payment['amount'];
+        $assigned = (int) round(array_sum($payment['invoices']) * 100);
+        $allocated += $assigned;
+        if ($payment['missing'] || $assigned !== $payment['amount']) {
+            $issues[] = array($payment['ref'], implode(', ', $payment['refs']), $payment['missing'] ? 'Facture absente ou inaccessible' : 'Affectation incorrecte',
+                $payment['amount'], $assigned);
+        }
+        foreach ($payment['invoices'] as $id => $amount) {
+            if (!isset($profiles[$id])) {
+                throw new RuntimeException('Facture introuvable pendant le rapprochement.');
+            }
+            $profile = $profiles[$id];
+            foreach ($profile['deposits'] as $depositId) {
+                $used[$id][$depositId] = $profile['ref'];
+            }
+            if ($profile['warnings'] && $amount != 0) {
+                $issues[] = array($payment['ref'], $profile['ref'], implode(', ', $profile['warnings']),
+                    $payment['amount'], (int) round($amount * 100));
+            }
+            $before = totalreglementsPaidCents($profile, $profile['paid']);
+            $profiles[$id]['paid'] += $amount;
+            $after = totalreglementsPaidCents($profile, $profiles[$id]['paid']);
+            foreach ($after as $type => $value) {
+                $delta = $value - $before[$type];
+                $cents[$type] = ($cents[$type] ?? 0) + $delta;
+                $parts[$type][$i] = ($parts[$type][$i] ?? 0) + $delta;
+            }
+        }
+    }
     foreach ($parts as $type => $amounts) {
         if ($type === -1) {
             continue;
         }
-        $base = $fees = 0;
-        foreach (totalreglementsAllocateCents($amounts, $cents[$type]) as $i => $amount) {
-            $rates = $periods[$i]['rates'];
+        $base = 0;
+        foreach ($amounts as $index => $amount) {
+            $rates = $periods[$index]['rates'];
             $rate = $rates[$type === 0 ? 'taux_vente' : 'taux_service'];
             if ($rate === null && $amount !== 0) {
                 $available = false;
                 continue;
             }
-            // Centimes × millièmes de pourcentage. Tronquer une seule fois par catégorie.
             $base += $amount * (int) round(($rate + $rates['formation_prof']) * 1000);
-            $fees += $amount * (int) round($rates[$type === 0 ? 'taxe_cci_vente' : 'taxe_cci_prestation'] * 1000);
+            $cci += $amount * (int) round($rates[$type === 0 ? 'taxe_cci_vente' : 'taxe_cci_prestation'] * 1000);
         }
-        $charges[$type] = intdiv($base, 100000);
-        $cci += intdiv($fees, 100000);
+        $charges[$type] = (int) round($base / 100000);
     }
-    return array('cash' => $paymentCents, 'categories' => $cents, 'charges' => $available ? $charges : null,
-        'cci' => $available ? $cci : null, 'difference' => $paymentCents - array_sum($cents));
+    return array('cash' => $cash, 'allocated' => $allocated, 'categories' => $cents,
+        'charges' => $available && !$issues ? $charges : null, 'ratesAvailable' => $available,
+        'cci' => $available && !$issues ? (int) round($cci / 100000) : null,
+        'difference' => $cash - $allocated, 'issues' => $issues, 'deposits' => $used);
 }
