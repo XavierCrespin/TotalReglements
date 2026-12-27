@@ -2,242 +2,148 @@
 
 require '../../main.inc.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
+require_once __DIR__.'/lib/totalreglements.cash.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/core/lib/date.lib.php';
 require_once DOL_DOCUMENT_ROOT.'/compta/facture/class/facture.class.php';
-require_once DOL_DOCUMENT_ROOT.'/core/lib/admin.lib.php';
 
 $langs->load("totalreglements@totalreglements");
 
 llxHeader('', 'Total des règlements');
 
-$annee_actuelle = date('Y');
-
-echo '<form method="POST" action="">
-        <label for="periodicite">Périodicité :</label>
-        <select name="periodicite" id="periodicite" required>
-            <option value="trimestriel" '.(isset($_POST['periodicite']) && $_POST['periodicite'] == 'trimestriel' ? 'selected' : (!isset($_POST['periodicite']) ? 'selected' : '')).'>Trimestrielle</option>
-            <option value="mensuel" '.(isset($_POST['periodicite']) && $_POST['periodicite'] == 'mensuel' ? 'selected' : '').'>Mensuelle</option>
-        </select>
-        
-        <br><br>
-        
-        <div id="champs_trimestre">
-            <label for="trimestre">Trimestre :</label>
-            <select name="trimestre" id="trimestre">
-                <option value="1" '.(isset($_POST['trimestre']) && $_POST['trimestre'] == '1' ? 'selected' : '').'>1er trimestre (Jan-Mar)</option>
-                <option value="2" '.(isset($_POST['trimestre']) && $_POST['trimestre'] == '2' ? 'selected' : '').'>2ème trimestre (Avr-Juin)</option>
-                <option value="3" '.(isset($_POST['trimestre']) && $_POST['trimestre'] == '3' ? 'selected' : '').'>3ème trimestre (Juil-Sep)</option>
-                <option value="4" '.(isset($_POST['trimestre']) && $_POST['trimestre'] == '4' ? 'selected' : '').'>4ème trimestre (Oct-Déc)</option>
-            </select>
-            <br><br>
-        </div>
-        
-        <div id="champs_mois" style="display:none;">
-            <label for="mois">Mois :</label>
-            <select name="mois" id="mois">
-                <option value="1" '.(isset($_POST['mois']) && $_POST['mois'] == '1' ? 'selected' : '').'>Janvier</option>
-                <option value="2" '.(isset($_POST['mois']) && $_POST['mois'] == '2' ? 'selected' : '').'>Février</option>
-                <option value="3" '.(isset($_POST['mois']) && $_POST['mois'] == '3' ? 'selected' : '').'>Mars</option>
-                <option value="4" '.(isset($_POST['mois']) && $_POST['mois'] == '4' ? 'selected' : '').'>Avril</option>
-                <option value="5" '.(isset($_POST['mois']) && $_POST['mois'] == '5' ? 'selected' : '').'>Mai</option>
-                <option value="6" '.(isset($_POST['mois']) && $_POST['mois'] == '6' ? 'selected' : '').'>Juin</option>
-                <option value="7" '.(isset($_POST['mois']) && $_POST['mois'] == '7' ? 'selected' : '').'>Juillet</option>
-                <option value="8" '.(isset($_POST['mois']) && $_POST['mois'] == '8' ? 'selected' : '').'>Août</option>
-                <option value="9" '.(isset($_POST['mois']) && $_POST['mois'] == '9' ? 'selected' : '').'>Septembre</option>
-                <option value="10" '.(isset($_POST['mois']) && $_POST['mois'] == '10' ? 'selected' : '').'>Octobre</option>
-                <option value="11" '.(isset($_POST['mois']) && $_POST['mois'] == '11' ? 'selected' : '').'>Novembre</option>
-                <option value="12" '.(isset($_POST['mois']) && $_POST['mois'] == '12' ? 'selected' : '').'>Décembre</option>
-            </select>
-            <br><br>
-        </div>
-        
-        <label for="annee">Année :</label>
-        <input type="number" name="annee" id="annee" min="2000" max="2100" value="'.(isset($_POST['annee']) ? $_POST['annee'] : $annee_actuelle).'" required>
-        
-        <br><br>
-        
-        <label for="regime_fiscal">Régime fiscal :</label>
-        <select name="regime_fiscal" id="regime_fiscal">
-            <option value="BIC" '.(isset($_POST['regime_fiscal']) && $_POST['regime_fiscal'] == 'BIC' ? 'selected' : '').'>BIC</option>
-            <option value="BNC" '.(isset($_POST['regime_fiscal']) && $_POST['regime_fiscal'] == 'BNC' ? 'selected' : '').'>BNC</option>
-        </select>
-        
-        <br><br>
-        
-        <label for="formation_prof">Formation prof. obligatoire (%) :</label>
-        <input type="number" name="formation_prof" step="0.01" value="'.(isset($_POST['formation_prof']) ? $_POST['formation_prof'] : '0.10').'" required>
-        
-        <br><br>
-        
-        <div id="champs_cci">
-            <label for="taxe_cci_vente">Taxe CCI vente obligatoire (%) :</label>
-            <input type="number" name="taxe_cci_vente" step="0.01" value="'.(isset($_POST['taxe_cci_vente']) ? $_POST['taxe_cci_vente'] : '0.02').'">
-            
-            <br><br>
-            
-            <label for="taxe_cci_prestation">Taxe CCI prestation obligatoire (%) :</label>
-            <input type="number" name="taxe_cci_prestation" step="0.01" value="'.(isset($_POST['taxe_cci_prestation']) ? $_POST['taxe_cci_prestation'] : '0.04').'">
-            
-            <br><br>
-        </div>
-        
-        <input type="hidden" name="token" value="' . newToken() . '">
-        <input type="submit" class="button" value="Calculer">
-      </form>';
-
-echo '<script>
-        function toggleChampsCI() {
-            var regime = document.getElementById("regime_fiscal").value;
-            var champsCCI = document.getElementById("champs_cci");
-            if (regime === "BNC") {
-                champsCCI.style.display = "none";
-            } else {
-                champsCCI.style.display = "block";
-            }
-        }
-        
-        function togglePeriodicite() {
-            var periodicite = document.getElementById("periodicite").value;
-            var champsTrimestre = document.getElementById("champs_trimestre");
-            var champsMois = document.getElementById("champs_mois");
-            
-            if (periodicite === "mensuel") {
-                champsTrimestre.style.display = "none";
-                champsMois.style.display = "block";
-            } else {
-                champsTrimestre.style.display = "block";
-                champsMois.style.display = "none";
-            }
-        }
-        
-        // Appeler au chargement de la page
-        toggleChampsCI();
-        togglePeriodicite();
-        
-        // Appeler lors du changement de sélection
-        document.getElementById("regime_fiscal").addEventListener("change", toggleChampsCI);
-        document.getElementById("periodicite").addEventListener("change", togglePeriodicite);
-      </script>';
-
-if ($_SERVER['REQUEST_METHOD'] == 'POST') {
-    // Désactiver temporairement la vérification du token pour test
-    // if (!isset($_POST['token']) || !verifyToken($_POST['token'])) {
-    //     die('<p>Token CSRF invalide</p>');
-    // }
-
-    // Récupération de la périodicité et de l'année
-    $periodicite = $_POST['periodicite'] ?? 'trimestriel';
-    $annee = intval($_POST['annee'] ?? date('Y'));
-    
-    // Calcul des dates de début et fin selon la périodicité
-    if ($periodicite == 'mensuel') {
-        $mois = intval($_POST['mois'] ?? 1);
-        
-        // Tableau des noms de mois
-        $noms_mois = [
-            1 => 'Janvier', 2 => 'Février', 3 => 'Mars', 4 => 'Avril',
-            5 => 'Mai', 6 => 'Juin', 7 => 'Juillet', 8 => 'Août',
-            9 => 'Septembre', 10 => 'Octobre', 11 => 'Novembre', 12 => 'Décembre'
-        ];
-        
-        // Date de début : 1er jour du mois
-        $date_debut = $annee . '-' . sprintf('%02d', $mois) . '-01';
-        
-        // Date de fin : dernier jour du mois
-        $dernier_jour = date('t', strtotime($date_debut));
-        $date_fin = $annee . '-' . sprintf('%02d', $mois) . '-' . $dernier_jour;
-        
-        $libelle_periode = $noms_mois[$mois];
-        
-    } else {
-        // Mode trimestriel
-        $trimestre = intval($_POST['trimestre'] ?? 1);
-        
-        switch($trimestre) {
-            case 1:
-                $date_debut = $annee . '-01-01';
-                $date_fin = $annee . '-03-31';
-                $libelle_periode = '1er trimestre';
-                break;
-            case 2:
-                $date_debut = $annee . '-04-01';
-                $date_fin = $annee . '-06-30';
-                $libelle_periode = '2ème trimestre';
-                break;
-            case 3:
-                $date_debut = $annee . '-07-01';
-                $date_fin = $annee . '-09-30';
-                $libelle_periode = '3ème trimestre';
-                break;
-            case 4:
-                $date_debut = $annee . '-10-01';
-                $date_fin = $annee . '-12-31';
-                $libelle_periode = '4ème trimestre';
-                break;
-            default:
-                die('<p>Trimestre invalide</p>');
-        }
+$submitted = $_SERVER['REQUEST_METHOD'] === 'POST';
+$trValues = totalreglementsFormValues($submitted ? $_POST : array(), (int) date('Y'), $errors);
+$regime_fiscal = $trValues['regime_fiscal'];
+$modes = array('trimestriel' => 'Trimestre', 'mensuel' => 'Mois', 'annuel' => 'Année entière', 'libre' => 'Dates libres');
+$months = array(1 => 'Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre');
+$quarters = array(1 => '1er trimestre (janvier à mars)', '2e trimestre (avril à juin)', '3e trimestre (juillet à septembre)', '4e trimestre (octobre à décembre)');
+$rateLabels = array('taux_vente' => 'Cotisations sur le négoce', 'taux_service' => 'Cotisations sur les services',
+    'formation_prof' => 'Formation professionnelle', 'taxe_cci_vente' => 'CCI sur le négoce', 'taxe_cci_prestation' => 'CCI sur les services');
+$trSelect = function ($name, $label, $choices) use ($trValues) {
+    echo '<label for="'.$name.'">'.$label.'</label> <select name="'.$name.'" id="'.$name.'">';
+    foreach ($choices as $key => $text) {
+        echo '<option value="'.$key.'"'.($trValues[$name] === $key ? ' selected' : '').'>'.dol_escape_htmltag($text).'</option>';
     }
-    
-    echo '<p><strong>Période : ' . $libelle_periode . ' ' . $annee . '</strong></p>';
-    echo '<p>Du ' . dol_print_date(strtotime($date_debut), 'day') . ' au ' . dol_print_date(strtotime($date_fin), 'day') . '</p>';
-    
-    // Récupération des paramètres de calcul des charges
-    $regime_fiscal = $_POST['regime_fiscal'] ?? 'BIC';
-    $formation_prof = floatval($_POST['formation_prof'] ?? 0.10);
-    $taxe_cci_vente = floatval($_POST['taxe_cci_vente'] ?? 0.02);
-    $taxe_cci_prestation = floatval($_POST['taxe_cci_prestation'] ?? 0.04);
-    
-    // Échappement des dates pour SQL
-    $date_fin_exclusive = date('Y-m-d', strtotime($date_fin . ' +1 day'));
-    $date_debut = $db->escape($date_debut);
-    $date_fin_exclusive = $db->escape($date_fin_exclusive);
+    echo '</select> ';
+};
+$formatRate = function ($value) {
+    return $value === null ? 'À renseigner' : rtrim(rtrim(number_format($value, 3, ',', ''), '0'), ',').' %';
+};
+list($startDate, $endDate) = totalreglementsPeriod($trValues);
+$periods = totalreglementsRatePeriods($startDate, $endDate, $trValues);
+$autoForm = array_merge($trValues, array_fill_keys(array_keys($rateLabels), ''));
+$defaults = totalreglementsRatePeriods($startDate, $endDate, $autoForm);
+$showDates = function ($start, $end) {
+    return date('d/m/Y', strtotime($start)).' au '.date('d/m/Y', strtotime($end.' -1 day'));
+};
 
-    $sql = "SELECT typed_totals.product_type, SUM(typed_totals.total) AS total
-            FROM (
-                SELECT COALESCE(fd.product_type, 1) AS product_type,
-                    SUM(pf.amount * fd.total_ttc / fl.total_ttc) AS total
-                FROM ".MAIN_DB_PREFIX."paiement p
-                JOIN ".MAIN_DB_PREFIX."paiement_facture pf ON p.rowid = pf.fk_paiement
-                JOIN ".MAIN_DB_PREFIX."facture f ON pf.fk_facture = f.rowid
-                JOIN (
-                    SELECT fk_facture, SUM(total_ttc) AS total_ttc
-                    FROM ".MAIN_DB_PREFIX."facturedet
-                    GROUP BY fk_facture
-                ) fl ON fl.fk_facture = f.rowid
-                JOIN ".MAIN_DB_PREFIX."facturedet fd ON f.rowid = fd.fk_facture
-                WHERE p.datep >= '".$date_debut."'
-                AND p.datep < '".$date_fin_exclusive."'
-                AND f.entity IN (".getEntity('invoice').")
-                AND fl.total_ttc <> 0
-                GROUP BY COALESCE(fd.product_type, 1)
+echo '<form method="post" id="tr-calcul"><input type="hidden" name="token" value="'.dol_escape_htmltag(newToken()).'">';
+echo '<p>';
+$trSelect('periodicite', 'Période', $modes);
+echo '<span id="tr-annee"><label for="annee">Année</label> <input type="number" name="annee" id="annee" min="2000" max="2100" value="'.$trValues['annee'].'" required></span> ';
+echo '<span id="tr-trimestriel">';
+$trSelect('trimestre', 'Trimestre', $quarters);
+echo '</span><span id="tr-mensuel">';
+$trSelect('mois', 'Mois', $months);
+echo '</span><span id="tr-libre">';
+foreach (array('debut' => 'Du', 'fin' => 'au (inclus)') as $name => $label) {
+    echo '<label for="'.$name.'">'.$label.'</label> <input type="date" name="'.$name.'" id="'.$name.'" min="2000-01-01" max="2100-12-31" value="'.dol_escape_htmltag($trValues[$name]).'" required> ';
+}
+echo '</span></p><p>';
+$trSelect('regime_fiscal', 'Régime fiscal', array('BIC' => 'BIC', 'BNC' => 'BNC'));
+echo '</p><details id="tr-taux" open>
+    <summary>Taux de cotisation et frais</summary>
+    <p>Laissez un champ vide pour suivre le barème. Un taux personnalisé reste actif si vous changez les dates ou le régime.</p>
+    <p>Barème standard 2023–2026 en métropole, hors Acre. Profil commercial en BIC et libéral hors Cipav en BNC.
+    Adaptez les taux à votre activité et indiquez 0 en cas d’exonération.</p>
+    <table class="noborder"><tr class="liste_titre"><th>Rubrique</th><th>Par défaut</th><th>Taux personnalisé (%)</th></tr>';
+foreach ($rateLabels as $key => $label) {
+    $values = array_unique(array_map(function ($period) use ($key, $formatRate) {
+        return $formatRate($period['rates'][$key]);
+    }, $defaults));
+    echo '<tr'.(strpos($key, 'taxe_cci_') === 0 ? ' class="tr-cci"' : '').'><td><label for="'.$key.'">'.$label.'</label></td>
+        <td id="def-'.$key.'">'.implode(' / ', $values).'</td>
+        <td><input type="number" min="0" max="100" step="0.001" placeholder="Auto" id="'.$key.'" name="'.$key.'" value="'.dol_escape_htmltag($trValues[$key]).'"></td></tr>';
+}
+echo '</table><p><button type="button" class="button" id="tr-reset">Rétablir les taux par défaut</button></p></details>
+    <p>Taux officiels sur Service Public Entreprendre ·
+    <a href="https://entreprendre.service-public.gouv.fr/vosdroits/F37353" target="_blank" rel="noopener noreferrer">Cotisations sociales</a> ·
+    <a href="https://entreprendre.service-public.gouv.fr/vosdroits/F23459" target="_blank" rel="noopener noreferrer">Formation</a> ·
+    <a href="https://entreprendre.service-public.gouv.fr/vosdroits/F37483" target="_blank" rel="noopener noreferrer">Chambres consulaires</a></p>
+    <input type="submit" class="button" value="Calculer"></form>';
 
-                UNION ALL
-
-                SELECT -1 AS product_type, SUM(pf.amount) AS total
-                FROM ".MAIN_DB_PREFIX."paiement p
-                JOIN ".MAIN_DB_PREFIX."paiement_facture pf ON p.rowid = pf.fk_paiement
-                JOIN ".MAIN_DB_PREFIX."facture f ON pf.fk_facture = f.rowid
-                LEFT JOIN (
-                    SELECT fk_facture, SUM(total_ttc) AS total_ttc
-                    FROM ".MAIN_DB_PREFIX."facturedet
-                    GROUP BY fk_facture
-                ) fl ON fl.fk_facture = f.rowid
-                WHERE p.datep >= '".$date_debut."'
-                AND p.datep < '".$date_fin_exclusive."'
-                AND f.entity IN (".getEntity('invoice').")
-                AND (fl.total_ttc IS NULL OR fl.total_ttc = 0)
-            ) typed_totals
-            WHERE typed_totals.total IS NOT NULL
-            GROUP BY typed_totals.product_type";
-
-    $sql_total_paiements = "SELECT SUM(pf.amount) AS total
-            FROM ".MAIN_DB_PREFIX."paiement p
-            JOIN ".MAIN_DB_PREFIX."paiement_facture pf ON p.rowid = pf.fk_paiement
-            JOIN ".MAIN_DB_PREFIX."facture f ON pf.fk_facture = f.rowid
-            WHERE p.datep >= '".$date_debut."'
-            AND p.datep < '".$date_fin_exclusive."'
-            AND f.entity IN (".getEntity('invoice').")";
+// Fournir au formulaire le même barème que celui utilisé par le calcul serveur.
+$tables = array();
+foreach (array('BIC', 'BNC') as $regime) {
+    $autoForm['regime_fiscal'] = $regime;
+    $tables[$regime] = totalreglementsRatePeriods('2000-01-01', '2101-01-01', $autoForm);
+}
+?>
+<script nonce="<?php echo function_exists('getNonce') ? dol_escape_htmltag(getNonce()) : ''; ?>">
+(function () {
+    const form = document.getElementById('tr-calcul');
+    const fields = form.elements;
+    const schedules = <?php echo json_encode($tables); ?>;
+    const rateFields = Object.keys(schedules.BIC[0].rates);
+    function showGroup(group, show) {
+        group.hidden = !show;
+        group.querySelectorAll('input,select').forEach(field => field.disabled = !show);
+    }
+    function refresh() {
+        const mode = fields.periodicite.value;
+        const regime = fields.regime_fiscal.value;
+        showGroup(document.getElementById('tr-annee'), mode !== 'libre');
+        ['mensuel', 'trimestriel', 'libre'].forEach(name => showGroup(document.getElementById('tr-' + name), mode === name));
+        form.querySelectorAll('.tr-cci').forEach(row => showGroup(row, regime === 'BIC'));
+        const month = mode === 'mensuel' ? Number(fields.mois.value) : mode === 'trimestriel' ? 3 * fields.trimestre.value - 2 : 1;
+        const count = mode === 'mensuel' ? 1 : mode === 'trimestriel' ? 3 : 12;
+        const date = m => fields.annee.value + '-' + String(m).padStart(2, '0') + '-01';
+        const start = mode === 'libre' ? fields.debut.value : date(month);
+        const last = mode === 'libre' ? fields.fin.value : date(month + count - 1);
+        const periods = schedules[regime].filter(p => start < p.end && last >= p.start);
+        rateFields.forEach(name => {
+            const rates = periods.map(p => p.rates[name] === null ? 'À renseigner' : p.rates[name].toLocaleString('fr-FR') + ' %');
+            document.getElementById('def-' + name).textContent = [...new Set(rates)].join(' / ') || '—';
+        });
+    }
+    document.getElementById('tr-reset').addEventListener('click', () => {
+        rateFields.forEach(name => fields[name].value = '');
+        refresh();
+    });
+    form.addEventListener('input', refresh);
+    form.addEventListener('change', refresh);
+    refresh();
+})();
+</script>
+<?php
+if ($submitted && $errors) {
+    foreach (array_unique($errors) as $error) {
+        echo '<p class="error">'.dol_escape_htmltag($error).'</p>';
+    }
+} elseif ($submitted) {
+    // Chaque minuit est converti séparément pour les changements d’heure.
+    $dbDate = function ($date) use ($db) {
+        list($year, $month, $day) = array_map('intval', explode('-', $date));
+        return $db->idate(dol_mktime(0, 0, 0, $month, $day, $year, 'tzuserrel'));
+    };
+    $queryPeriods = $periods;
+    foreach ($periods as $i => $period) {
+        $queryPeriods[$i]['start'] = $dbDate($period['start']);
+        $queryPeriods[$i]['end'] = $dbDate($period['end']);
+    }
+    $date_debut = $db->escape($queryPeriods[0]['start']);
+    $date_fin_exclusive = $db->escape($queryPeriods[count($queryPeriods) - 1]['end']);
+    try {
+        $deposit_profiles = totalreglementsLoadDeposits($db, getEntity('invoice'));
+        $cash_lines_sql = totalreglementsCashLinesSql($deposit_profiles);
+        $report = totalreglementsReport($db, getEntity('invoice'), $cash_lines_sql, $queryPeriods);
+    } catch (Exception $e) {
+        dol_syslog('TotalReglements: '.$e->getMessage(), LOG_ERR);
+        echo '<p class="error">Impossible de vérifier le total des règlements et leur répartition. Calcul interrompu.</p>';
+        llxFooter();
+        $db->close();
+        return;
+    }
+    $ecart_paiements = $report['difference'] / 100;
 
     $sql_rapprochement = "SELECT p.ref AS paiement_ref,
                 p.datep,
@@ -298,152 +204,128 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
             AND ABS(f.total_ttc - COALESCE(fl.total_lignes, 0)) > 0.005
             ORDER BY p.datep, p.ref";
 
-    $resql = $db->query($sql);
-    if (!$resql) {
-        echo '<p>Erreur SQL : ' . $db->lasterror() . '</p>';
-    } else {
-        echo '<h3>Paramètres de calcul :</h3>';
-        echo '<p><strong>Régime fiscal :</strong> ' . $regime_fiscal . '</p>';
-        echo '<p><strong>Formation prof. obligatoire :</strong> ' . number_format($formation_prof, 2, ',', ' ') . ' %</p>';
-        echo '<p><strong>Taxe CCI vente :</strong> ' . number_format($taxe_cci_vente, 2, ',', ' ') . ' %</p>';
-        echo '<p><strong>Taxe CCI prestation :</strong> ' . number_format($taxe_cci_prestation, 2, ',', ' ') . ' %</p>';
-        
-        if($regime_fiscal == 'BIC') {
-            echo '<p><em>Taxe CCI vente : appliquée uniquement sur les produits<br>';
-            echo 'Taxe CCI prestation : appliquée uniquement sur les services</em></p>';
-        } else {
-            echo '<p><em>Les taxes CCI ne s\'appliquent pas en régime BNC</em></p>';
+    $money = function ($cents) {
+        return number_format($cents / 100, 2, ',', ' ').' €';
+    };
+    $cash = $report['cash'];
+    $charges = $report['charges'];
+    $categories = $report['categories'];
+    $incomplete = !empty($categories[-1]) || $report['difference'] !== 0;
+    echo '<h3>Du '.$showDates($startDate, $endDate).'</h3>';
+    echo '<p><strong>CA global encaissé · '.$money($cash).'</strong></p>';
+    if ($report['difference'] !== 0) {
+        echo '<p class="error">'.img_warning().' Écart entre règlements et répartition de '.$money($report['difference']).'. Vérifiez les règlements ci-dessous.</p>';
+    }
+    if (!empty($categories[-1])) {
+        echo '<p class="warning">'.img_warning().' '.$money($categories[-1]).' à classer avant de calculer le total des charges.</p>';
+    }
+    if ($charges === null) {
+        echo '<p class="warning">Barème indisponible pour une partie de la période. Renseignez les taux personnalisés pour estimer les charges.</p>';
+    }
+    echo '<table class="noborder centpercent"><tr class="liste_titre">
+        <th>Activité</th><th class="right">CA encaissé</th><th class="right">Part du CA global</th><th class="right">Charges estimées</th></tr>';
+    foreach (array(0 => 'Négoce (produits)', 1 => 'Services', -1 => 'Non ventilé') as $type => $label) {
+        if (!isset($categories[$type])) {
+            continue;
         }
-
-		echo '<div class="info" style="margin: 15px 0;">';
-		echo img_warning() . ' <strong>Information importante</strong> : Vous devez saisir dans votre déclaration URSSAF uniquement les montants affichés dans la colonne « Total CA à déclarer ». <br/>La colonne « Montant des charges » est une estimation indicative du montant des charges à payer.';
-		echo '</div>';
-        
-        echo '<h3>Résultats :</h3>';
-
-        $total_paiements = 0;
-        $resql_total_paiements = $db->query($sql_total_paiements);
-        if ($resql_total_paiements) {
-            $obj_total_paiements = $db->fetch_object($resql_total_paiements);
-            $total_paiements = (float) $obj_total_paiements->total;
+        $amount = $categories[$type];
+        $share = $cash ? number_format(100 * $amount / $cash, 2, ',', ' ').' %' : '—';
+        $cost = isset($charges[$type]) ? $money($charges[$type]) : '—';
+        echo '<tr><td>'.$label.'</td><td class="right">'.$money($amount).'</td><td class="right">'.$share.'</td><td class="right">'.$cost.'</td></tr>';
+    }
+    if ($regime_fiscal === 'BIC' && $charges !== null) {
+        echo '<tr><td>Frais de CCI</td><td></td><td></td><td class="right">'.$money($report['cci']).'</td></tr>';
+    }
+    $totalCharge = $charges !== null && !$incomplete ? $money(array_sum($charges) + $report['cci']) : '—';
+    echo '<tr class="liste_total"><td>Total</td><td class="right">'.$money($cash).'</td>
+        <td class="right">'.($cash && !$report['difference'] ? '100 %' : '—').'</td><td class="right">'.$totalCharge.'</td></tr></table>';
+    echo '<p>Écart règlements / CA ventilé · '.$money($report['difference']).'</p>';
+    echo '<details><summary>Taux appliqués en '.dol_escape_htmltag($regime_fiscal).'</summary>';
+    foreach ($periods as $period) {
+        echo '<p><strong>Du '.$showDates($period['start'], $period['end']).'</strong></p><ul>';
+        foreach ($rateLabels as $key => $label) {
+            if ($regime_fiscal === 'BNC' && strpos($key, 'taxe_cci_') === 0) {
+                continue;
+            }
+            $source = $trValues[$key] === '' ? 'par défaut' : 'personnalisé';
+            echo '<li>'.$label.' · '.$formatRate($period['rates'][$key]).' ('.$source.')</li>';
         }
+        echo '</ul>';
+    }
+    echo '</details>';
 
-        echo '<table class="noborder">
-                <tr class="liste_titre">
-                    <th>Type</th>
-                    <th>Total CA à déclarer</th>
-                    <th>Montant des charges</th>
-                </tr>';
-        
-        $total = 0;
-        $total_ca = 0;
-        $total_cci = 0;
-        $total_non_ventile = 0;
-        while ($obj = $db->fetch_object($resql)) {
-			$ca_type = round((float) $obj->total, 2);
-			$charges = 0;
-			$charges_base = 0;
-			$charges_formation = 0;
-			$charges_cci = 0;
-			
-			if($obj->product_type == -1) {
-				$total_non_ventile += $ca_type;
-			} else {
-				// Calcul des charges de base
-				if($obj->product_type == 0) {
-					// Produits : toujours 12.42%
-					$charges_base = ($ca_type * 12.30) / 100;   
-				} else {
-					// Services : selon le régime fiscal
-					if($regime_fiscal == 'BIC') {
-						$charges_base = ($ca_type * 21.20) / 100;
-					} else {
-						$charges_base = ($ca_type * 24.60) / 100;
-					}
-				}
-				
-				// Formation professionnelle obligatoire (sur tout le CA)
-				$charges_formation = ($ca_type * $formation_prof) / 100;
-				
-				// Charges brutes (base + formation) sans les frais consulaires
-				$charges_brutes = $charges_base + $charges_formation;
-				$charges_brutes = floor($charges_brutes * 100) / 100;
-				
-				// Taxes CCI (uniquement si BIC)
-				if($regime_fiscal == 'BIC') {
-					if($obj->product_type == 0) {
-						// Taxe CCI vente : uniquement sur les produits (product_type == 0)
-						$charges_cci += ($ca_type * $taxe_cci_vente) / 100;
-					} else {
-						// Taxe CCI prestation : uniquement sur les services (product_type !== 0)
-						$charges_cci += ($ca_type * $taxe_cci_prestation) / 100;
-					}
-				}
-				$charges_cci = floor($charges_cci * 100) / 100;
-				
-				// Total des charges (brutes + CCI)
-				$charges = $charges_brutes + $charges_cci;
-			}
-			
-			$total += $charges;
-			$total_ca += $ca_type;
-			$total_cci += $charges_cci;
-
-			if($obj->product_type == -1) {
-				$type_label = 'Non ventilé';
-				$charges_label = 'À classer';
-			} elseif($obj->product_type == 0) {
-				$type_label = 'Produits';
-				$charges_label = number_format($charges_brutes, 2, ',', ' ') .' €';
-			} else {
-				$type_label = 'Services';
-				$charges_label = number_format($charges_brutes, 2, ',', ' ') .' €';
-			}
-			
-            echo '<tr>
-                    <td>' . $type_label . '</td>
-                    <td>' . price($ca_type) . ' € </td>
-                    <td>' . $charges_label . '</td>
-                  </tr>';
+    // Display the classification used for deposits received or deducted in this period.
+    $sql_deposits_period = "SELECT DISTINCT f.ref AS facture_ref, acompte.rowid AS deposit_id
+        FROM ".MAIN_DB_PREFIX."paiement p
+        JOIN ".MAIN_DB_PREFIX."paiement_facture pf ON pf.fk_paiement = p.rowid
+        JOIN ".MAIN_DB_PREFIX."facture f ON f.rowid = pf.fk_facture
+        LEFT JOIN ".MAIN_DB_PREFIX."facturedet fd ON fd.fk_facture = f.rowid
+        LEFT JOIN ".MAIN_DB_PREFIX."societe_remise_except re ON re.rowid = fd.fk_remise_except
+        JOIN ".MAIN_DB_PREFIX."facture acompte
+            ON acompte.rowid = CASE WHEN f.type = 3 THEN f.rowid ELSE re.fk_facture_source END
+            AND acompte.type = 3 AND acompte.entity IN (".getEntity('invoice').")
+        WHERE p.datep >= '".$date_debut."' AND p.datep < '".$date_fin_exclusive."'
+            AND f.entity IN (".getEntity('invoice').")
+        ORDER BY f.ref, acompte.rowid";
+    $resql_deposits = $db->query($sql_deposits_period);
+    if (!$resql_deposits) {
+        echo '<p class="error">Impossible d’afficher le détail des acomptes : '
+            .dol_escape_htmltag($db->lasterror()).'</p>';
+    } elseif ($db->num_rows($resql_deposits) > 0) {
+        echo '<h3>Répartition des acomptes :</h3>';
+        echo '<p>Les lignes globales d’acompte reprennent la répartition du devis ou de la commande liés. '
+            .'Leur déduction sur une facture reprend la même répartition. '
+            .'Seuls les nouveaux règlements sont comptés comme encaissements.</p>';
+        echo '<table class="noborder"><tr class="liste_titre">'
+            .'<th>Facture réglée</th><th>Acompte</th><th>Origine de la répartition</th><th>Répartition</th></tr>';
+        while ($row = $db->fetch_object($resql_deposits)) {
+            $deposit = $deposit_profiles[(int) $row->deposit_id];
+            $source_refs = array_column($deposit['origins'], 'ref');
+            $source = $deposit['global'] ? implode(', ', $source_refs) : 'Lignes de l’acompte';
+            $labels = array(-1 => 'Non ventilé', 0 => 'Produits', 1 => 'Services');
+            $breakdown = array();
+            foreach ($deposit['weights'] as $type => $weight) {
+                $breakdown[] = $labels[$type].' : '.number_format($weight * 100, 2, ',', ' ').' %';
+            }
+            echo '<tr><td>'.dol_escape_htmltag($row->facture_ref).'</td>'
+                .'<td>'.dol_escape_htmltag($deposit['ref']).'</td>'
+                .'<td>'.dol_escape_htmltag($source !== '' ? $source : 'Origine introuvable').'</td>'
+                .'<td>'.dol_escape_htmltag(implode(' ; ', $breakdown)).'</td></tr>';
         }
-
-        if($total_non_ventile > 0) {
-			echo '<tr>
-					<td colspan="3" class="opacitymedium">' . img_warning() . ' ' . price($total_non_ventile) . ' € de règlements sont rattachés à des factures sans lignes ventilables. Vérifiez les factures concernées avant de déclarer les charges.</td>
-				  </tr>';
-		}
-
-		$ecart_paiements = $total_paiements - $total_ca;
-		if(abs($ecart_paiements) > 0.005) {
-			echo '<tr>
-					<td colspan="3" class="error">' . img_warning() . ' Le total ventilé ne correspond pas au total des règlements Dolibarr. Écart : ' . price($ecart_paiements) . ' €. Utilisez le total des règlements Dolibarr comme référence et vérifiez le rapprochement ci-dessous.</td>
-				  </tr>';
-		}
-        
-        // Ligne frais consulaires (uniquement si BIC)
-        if($regime_fiscal == 'BIC') {
-            echo '<tr>
-                    <td>Frais chambre consulaire (CCI)</td>
-                    <td></td>
-                    <td>' . number_format($total_cci, 2, ',', ' ') .' €</td>
-                  </tr>';
-        }
-        
-        // Ligne de total général
-        echo '<tr class="liste_total">
-                <td><strong>Total général des charges à payer</strong><br><span class="opacitymedium">CA encaissé Dolibarr</span></td>
-                <td><strong>' . price($total_paiements) . ' €</strong></td>
-                <td><strong>' . number_format($total, 2, ',', ' ') .' €</strong></td>
-              </tr>';
-        
         echo '</table>';
+    }
 
-		echo '<p><strong>Total règlements Dolibarr :</strong> ' . price($total_paiements) . ' €</p>';
-		echo '<p><strong>Écart règlements / CA ventilé :</strong> ' . price($ecart_paiements) . ' €</p>';
+	$resql_ecarts_factures = $db->query($sql_ecarts_factures);
+	if($resql_ecarts_factures && $db->num_rows($resql_ecarts_factures) > 0) {
+		echo '<h3>Factures avec écart entre total facture et lignes :</h3>';
+		echo '<table class="noborder">
+				<tr class="liste_titre">
+					<th>Règlement</th>
+					<th>Date</th>
+					<th>Facture</th>
+					<th>Montant réglé</th>
+					<th>Total lignes facture</th>
+					<th>Total facture</th>
+					<th>Écart facture</th>
+				</tr>';
+		while($obj_ecart_facture = $db->fetch_object($resql_ecarts_factures)) {
+			echo '<tr>
+					<td>' . dol_escape_htmltag($obj_ecart_facture->paiement_ref) . '</td>
+					<td>' . dol_print_date($db->jdate($obj_ecart_facture->datep), 'dayhour') . '</td>
+					<td>' . dol_escape_htmltag($obj_ecart_facture->facture_ref) . '</td>
+					<td>' . price($obj_ecart_facture->montant_reglement) . ' €</td>
+					<td>' . price($obj_ecart_facture->total_lignes) . ' €</td>
+					<td>' . price($obj_ecart_facture->total_facture) . ' €</td>
+					<td>' . price($obj_ecart_facture->ecart_facture) . ' €</td>
+				  </tr>';
+		}
+		echo '</table>';
+	}
 
-		$resql_ecarts_factures = $db->query($sql_ecarts_factures);
-		if($resql_ecarts_factures && $db->num_rows($resql_ecarts_factures) > 0) {
-			echo '<h3>Factures avec écart entre total facture et lignes :</h3>';
+	if(abs($ecart_paiements) > 0.005) {
+		$resql_rapprochement = $db->query($sql_rapprochement);
+		if($resql_rapprochement) {
+			echo '<h3>Rapprochement à vérifier :</h3>';
 			echo '<table class="noborder">
 					<tr class="liste_titre">
 						<th>Règlement</th>
@@ -452,67 +334,25 @@ if ($_SERVER['REQUEST_METHOD'] == 'POST') {
 						<th>Montant réglé</th>
 						<th>Total lignes facture</th>
 						<th>Total facture</th>
-						<th>Écart facture</th>
+						<th>Montant ventilé</th>
+						<th>Écart</th>
 					</tr>';
-			while($obj_ecart_facture = $db->fetch_object($resql_ecarts_factures)) {
+			while($obj_rapprochement = $db->fetch_object($resql_rapprochement)) {
 				echo '<tr>
-						<td>' . dol_escape_htmltag($obj_ecart_facture->paiement_ref) . '</td>
-						<td>' . dol_print_date($db->jdate($obj_ecart_facture->datep), 'dayhour') . '</td>
-						<td>' . dol_escape_htmltag($obj_ecart_facture->facture_ref) . '</td>
-						<td>' . price($obj_ecart_facture->montant_reglement) . ' €</td>
-						<td>' . price($obj_ecart_facture->total_lignes) . ' €</td>
-						<td>' . price($obj_ecart_facture->total_facture) . ' €</td>
-						<td>' . price($obj_ecart_facture->ecart_facture) . ' €</td>
+						<td>' . dol_escape_htmltag($obj_rapprochement->paiement_ref) . '</td>
+						<td>' . dol_print_date($db->jdate($obj_rapprochement->datep), 'dayhour') . '</td>
+						<td>' . dol_escape_htmltag($obj_rapprochement->facture_ref) . '</td>
+						<td>' . price($obj_rapprochement->montant_reglement) . ' €</td>
+						<td>' . price($obj_rapprochement->total_lignes) . ' €</td>
+						<td>' . price($obj_rapprochement->total_facture) . ' €</td>
+						<td>' . price($obj_rapprochement->total_ventile) . ' €</td>
+						<td>' . price($obj_rapprochement->ecart) . ' €</td>
 					  </tr>';
 			}
 			echo '</table>';
 		}
-
-		if(abs($ecart_paiements) > 0.005) {
-			$resql_rapprochement = $db->query($sql_rapprochement);
-			if($resql_rapprochement) {
-				echo '<h3>Rapprochement à vérifier :</h3>';
-				echo '<table class="noborder">
-						<tr class="liste_titre">
-							<th>Règlement</th>
-							<th>Date</th>
-							<th>Facture</th>
-							<th>Montant réglé</th>
-							<th>Total lignes facture</th>
-							<th>Total facture</th>
-							<th>Montant ventilé</th>
-							<th>Écart</th>
-						</tr>';
-				while($obj_rapprochement = $db->fetch_object($resql_rapprochement)) {
-					echo '<tr>
-							<td>' . dol_escape_htmltag($obj_rapprochement->paiement_ref) . '</td>
-							<td>' . dol_print_date($db->jdate($obj_rapprochement->datep), 'dayhour') . '</td>
-							<td>' . dol_escape_htmltag($obj_rapprochement->facture_ref) . '</td>
-							<td>' . price($obj_rapprochement->montant_reglement) . ' €</td>
-							<td>' . price($obj_rapprochement->total_lignes) . ' €</td>
-							<td>' . price($obj_rapprochement->total_facture) . ' €</td>
-							<td>' . price($obj_rapprochement->total_ventile) . ' €</td>
-							<td>' . price($obj_rapprochement->ecart) . ' €</td>
-						  </tr>';
-				}
-				echo '</table>';
-			}
-		}
-		$total = floor($total * 100) / 100;
-		$total_cci = floor($total_cci * 100) / 100;
-		
-		// echo '<br>';
-		// echo '<p><strong>Total des charges (base + formation) : ' . number_format($total - $total_cci, 2, ',', ' ').' €</strong></p>';
-		
-		// if($regime_fiscal == 'BIC' && $total_cci > 0) {
-		// 	echo '<p><strong>Total des taxes CCI : ' . number_format($total_cci, 2, ',', ' ').' €</strong></p>';
-		// 	echo '<p><strong>Total général des charges à payer : ' . number_format($total, 2, ',', ' ').' €</strong></p>';
-		// } else {
-		// 	echo '<p><strong>Total des charges à payer pour cette période : ' . number_format($total, 2, ',', ' ').' €</strong></p>';
-		// }
-    }
+	}
 }
 
 llxFooter();
 $db->close();
-?>

@@ -12,6 +12,36 @@ Le module peut calculer ces montants sur une base trimestrielle ou mensuelle.
 
 Pour que le calcul soit juste et conforme à vos obligations, vous devez saisir tous les reglements de vos factures en temps et en heure dans votre interface Dolibarr.
 
+### Périodes et chiffre d’affaires
+
+Sélectionnez un mois, un trimestre, une année civile ou deux dates incluses. Le bilan présente le total des règlements affectés aux factures, les montants du négoce et des services et leur part du total. Les sommes non ventilées sont indiquées séparément. Si le total est nul, aucune proportion n’est calculée.
+
+### Taux de cotisation et frais
+
+Le formulaire affiche les taux par défaut et accepte un taux personnalisé par rubrique, avec trois décimales au maximum. Un champ vide suit le barème. La valeur 0 désactive la rubrique. La saisie s’applique à toute la période affichée et reste dans le formulaire jusqu’à sa réinitialisation ou à l’ouverture d’une nouvelle page. Elle ne modifie pas la configuration de Dolibarr.
+
+Le calcul automatique couvre 2023 à 2026 pour les profils standards en métropole, hors Acre. Le profil BIC suppose une activité commerciale et le profil BNC une activité libérale hors Cipav. Si le taux change pendant la période, le module distingue les règlements selon leur date. Hors barème, le CA reste consultable et les taux de base manquants doivent être saisis pour estimer les charges. Vérifiez la formation, les frais de chambre et les éventuelles exonérations selon votre situation.
+
+Sources officielles sur Service Public Entreprendre · [Cotisations sociales](https://entreprendre.service-public.gouv.fr/vosdroits/F37353), [formation professionnelle](https://entreprendre.service-public.gouv.fr/vosdroits/F23459), [taxes consulaires](https://entreprendre.service-public.gouv.fr/vosdroits/F37483). Historique des taux BNC · [décret de 2024](https://www.legifrance.gouv.fr/eli/decret/2024/5/30/2024-484/jo/texte) et [mise à jour de 2026](https://entreprendre.service-public.gouv.fr/actualites/A18823).
+
+### Acomptes
+
+Les lignes globales d’acompte générées par Dolibarr (`(DEPOSIT)`) peuvent porter le type technique « produit », même pour une prestation de service. Le module utilise alors la répartition des lignes du devis ou de la commande liés à l’acompte. Les lignes de montant nul sont ignorées dans cette répartition. Un acompte détaillé conserve les types de ses propres lignes.
+
+Lorsqu’un acompte est déduit sur une facture finale via un crédit Dolibarr, sa ligne négative reprend cette même répartition. Seuls les règlements effectivement enregistrés sont additionnés : la déduction ne constitue pas un nouvel encaissement. Un tableau présente les acomptes concernés et l’origine de leur répartition.
+
+Une ligne globale sans document d’origine identifiable, ou liée à plusieurs documents d’origine, reste « Non ventilé ». Le module ne modifie aucune facture, aucun règlement ni aucun devis.
+
+Pour installer cette correction, mettre à jour `totalreglementsindex.php` et ajouter `lib/totalreglements.cash.lib.php` dans le module. Aucune migration de base ni réactivation du module n’est nécessaire.
+
+### Vérification des calculs
+
+Les tests de répartition utilisent une base SQLite en mémoire et nécessitent PHP avec `pdo_sqlite` :
+
+```shell
+php test/cash_allocation.php
+```
+
 <!--
 ![Capture d'écran totalreglements](img/screenshot_totalreglements.png?raw=true "TotalReglements"){imgmd}
 -->
